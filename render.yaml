@@ -1,0 +1,36 @@
+# Render blueprint. Push this repository to GitHub, then in Render choose
+# "New +" > "Blueprint" and point it at the repo. Render reads this file and
+# provisions both the web service and the database.
+services:
+  - type: web
+    name: carebridge-clinic
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python seed.py && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SECRET_KEY
+        generateValue: true          # Render creates a strong random value
+      - key: DATABASE_URL
+        fromDatabase:
+          name: carebridge-db
+          property: connectionString
+      - key: APP_BASE_URL
+        sync: false                  # set to your live URL after first deploy
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false                  # paste your key in the Render dashboard
+      - key: EMAIL_BACKEND
+        value: console               # switch to "smtp" once SMTP vars are set
+      - key: ENABLE_SCHEDULER
+        value: "true"
+
+databases:
+  - name: carebridge-db
+    plan: free
+    databaseName: carebridge
+    user: carebridge

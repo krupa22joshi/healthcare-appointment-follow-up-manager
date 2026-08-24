@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+{% block title %}Patient portal - {{ app_name }}{% endblock %}
+{% block body %}
+{% with subtitle = "Patient portal" %}{% include "_nav.html" %}{% endwith %}
+
+<main class="max-w-6xl mx-auto px-5 py-8 space-y-8">
+
+  <!-- Step 1: find a doctor ------------------------------------------------>
+  <section class="card p-6">
+    <h2 class="text-lg font-bold text-slate-900 mb-1">Book an appointment</h2>
+    <p class="text-sm text-slate-500 mb-5">Search by specialisation, choose a time, then tell us what is wrong.</p>
+    <div class="grid sm:grid-cols-3 gap-3">
+      <div>
+        <label class="label">Specialisation</label>
+        <select id="specialisation" class="field" onchange="loadDoctors()"><option value="">All specialisations</option></select>
+      </div>
+      <div>
+        <label class="label">Doctor name</label>
+        <input id="doctorName" class="field" placeholder="Search by name" oninput="debouncedLoad()">
+      </div>
+      <div class="flex items-end">
+        <button class="btn btn-primary w-full" onclick="loadDoctors()">Search</button>
+      </div>
+    </div>
+    <div id="doctorList" class="grid md:grid-cols-2 gap-3 mt-5"></div>
+  </section>
+
+  <!-- Step 2: slots -------------------------------------------------------->
+  <section id="slotSection" class="card p-6 hidden">
+    <div class="flex items-start justify-between mb-4">
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Available times</h2>
+        <p id="slotDoctorName" class="text-sm text-slate-500"></p>
+      </div>
+      <button class="btn btn-ghost" onclick="closeSlots()">Close</button>
+    </div>
+    <div id="slotList" class="space-y-5"></div>
+  </section>
+
+  <!-- Step 3: my appointments ---------------------------------------------->
+  <section class="card p-6">
+    <h2 class="text-lg font-bold text-slate-900 mb-4">My appointments</h2>
+    <div id="appointmentList" class="space-y-3"></div>
+  </section>
+</main>
+
+<!-- Symptom form modal ------------------------------------------------------>
+<div id="bookingModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden overflow-y-auto">
+  <div class="min-h-full flex items-start justify-center p-4 py-10">
+    <form onsubmit="confirmBooking(event)" class="bg-white rounded-xl w-full max-w-lg p-6 space-y-4">
+      <div class="flex items-start justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">Before you confirm</h3>
+          <p id="modalSlotLabel" class="text-sm text-slate-500"></p>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-slate-500">Slot held for</div>
+          <div id="holdTimer" class="font-mono font-bold text-teal-700">--:--</div>
+        </div>
+      </div>
+
+      <div class="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-lg p-3">
+        This time is reserved for you for {{ hold_minutes }} minutes while you fill in this form.
+        If the timer runs out the slot returns to the pool.
+      </div>
+
+      <div><label class="label">What is the main problem?</label>
+        <textarea id="symptoms" class="field" rows="3" required minlength="3"
+          placeholder="Describe your symptoms in your own words"></textarea></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="label">How long?</label><input id="duration" class="field" placeholder="e.g. 3 days"></div>
+        <div><label class="label">Severity</label>
+          <select id="severity" class="field">
+            <option value="">Not sure</option><option>Mild</option><option>Moderate</option><option>Severe</option>
+          </select></div>
+      </div>
+      <div><label class="label">Existing conditions</label><input id="conditions" class="field" placeholder="e.g. diabetes, asthma"></div>
+      <div><label class="label">Current medications</label><input id="medications" class="field" placeholder="Anything you take regularly"></div>
+      <div><label class="label">Allergies</label><input id="allergies" class="field" placeholder="e.g. penicillin"></div>
+
+      <div class="flex gap-3 pt-2">
+        <button type="button" class="btn btn-ghost flex-1" onclick="cancelHold()">Cancel</button>
+        <button type="submit" id="confirmBtn" class="btn btn-primary flex-1">Confirm booking</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Result modal ------------------------------------------------------------>
+<div id="resultModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden overflow-y-auto">
+  <div class="min-h-full flex items-start justify-center p-4 py-10">
+    <div class="bg-white rounded-xl w-full max-w-lg p-6 space-y-4">
+      <div id="resultBody"></div>
+      <button class="btn btn-primary w-full" onclick="document.getElementById('resultModal').classList.add('hidden')">Done</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentDoctor = null;
+  let heldSlot = null;
+  let holdInterval = null;
+  let searchTimer = null;
+
+  function debouncedLoad() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadDoctors, 300);
+  }
+
+  async function loadSpecialisations() {
+    const list = await api('/api/doctors/specialisations');
+    const select = document.getElementById('specialisation');
+    list.forEach(function (s) {
+      const option = document.createElement('option');
+      option.value = s; option.textContent = s;
+      select.appendChild(option);
+    });
+  }
+
+  async function loadDoctors() {
+    const params = new URLSearchParams();
+    const spec = document.getElementById('specialisation').value;
+    const name = document.getElementById('doctorName').value.trim();
+    if (spec) params.set('specialisation', spec);
+    if (name) params.set('name', name);
+
+    const doctors = await api('/api/doctors?' + params.toString());
+    const host = document.getElementById('doctorList');
+    if (!doctors.length) {
+      host.innerHTML = '<p class="text-sm text-slate-500">No doctors match that search.</p>';
+      return;
+    }
+    host.innerHTML = doctors.map(function (d) {
+      return '<div class="border border-slate-200 rounded-lg p-4 flex items-start justify-between gap-3">' +
+        '<div><div class="font-semibold text-slate-900">Dr ' + escapeHtml(d.full_name) + '</div>' +
+        '<div class="text-sm text-teal-700">' + escapeHtml(d.specialisation) + '</div>' +
+        '<div class="text-xs text-slate-500 mt-1">' + escapeHtml(d.qualification || '') + '</div>' +
+        '<div class="text-xs text-slate-500 mt-1">' + d.slot_duration_minutes + ' minute consultations' +
+        (d.consultation_fee ? ' &middot; Rs ' + d.consultation_fee : '') + '</div></div>' +
+        '<button class="btn btn-primary shrink-0" onclick="openSlots(' + d.id + ', \'' +
+        escapeHtml(d.full_name).replace(/'/g, "\\'") + '\', \'' + escapeHtml(d.specialisation).replace(/'/g, "\\'") + '\')">See times</button></div>';
+    }).join('');
+  }
+
+  async function openSlots(doctorId, name, specialisation) {
+    currentDoctor = {id: doctorId, name: name, specialisation: specialisation};
+    document.getElementById('slotDoctorName').textContent = 'Dr ' + name + ' - ' + specialisation;
+    document.getElementById('slotSection').classList.remove('hidden');
+    document.getElementById('slotSection').scrollIntoView({behavior: 'smooth'});
+    await refreshSlots();
+  }
+
+  async function refreshSlots() {
+    const slots = await api('/api/doctors/' + currentDoctor.id + '/slots');
+    const host = document.getElementById('slotList');
+    if (!slots.length) {
+      host.innerHTML = '<p class="text-sm text-slate-500">No free times in the next two weeks. The doctor may be on leave.</p>';
+      return;
+    }
+    const byDay = {};
+    slots.forEach(function (s) {
+      const key = s.start_at.slice(0, 10);
+      (byDay[key] = byDay[key] || []).push(s);
+    });
+    host.innerHTML = Object.keys(byDay).sort().map(function (day) {
+      return '<div><div class="text-sm font-semibold text-slate-700 mb-2">' + fmtDay(day) + '</div>' +
+        '<div class="flex flex-wrap gap-2">' + byDay[day].map(function (s) {
+          return '<button class="btn btn-ghost" onclick="startBooking(' + s.id + ', \'' + s.start_at + '\')">' +
+            fmtTime(s.start_at) + '</button>';
+        }).join('') + '</div></div>';
+    }).join('');
+  }
+
+  function closeSlots() {
+    document.getElementById('slotSection').classList.add('hidden');
+  }
+
+  // --- Holding a slot ----------------------------------------------------- //
+  async function startBooking(slotId, startAt) {
+    try {
+      const hold = await api('/api/appointments/hold', {method: 'POST', body: {slot_id: slotId}});
+      heldSlot = {id: slotId, start_at: startAt};
+      document.getElementById('modalSlotLabel').textContent =
+        'Dr ' + currentDoctor.name + ' - ' + fmtDateTime(startAt);
+      document.getElementById('bookingModal').classList.remove('hidden');
+      startCountdown(hold.expires_in_seconds);
+    } catch (e) {
+      toast(e.message, 'error');
+      refreshSlots();
+    }
+  }
+
+  function startCountdown(seconds) {
+    clearInterval(holdInterval);
+    const el = document.getElementById('holdTimer');
+    function tick() {
+      const minutes = Math.floor(seconds / 60);
+      const rest = seconds % 60;
+      el.textContent = minutes + ':' + String(rest).padStart(2, '0');
+      el.className = 'font-mono font-bold ' + (seconds < 60 ? 'text-red-600' : 'text-teal-700');
+      if (seconds <= 0) {
+        clearInterval(holdInterval);
+        closeModal();
+        toast('Your hold on that time expired. Please choose again.', 'error');
+        refreshSlots();
+      }
+      seconds -= 1;
+    }
+    tick();
+    holdInterval = setInterval(tick, 1000);
+  }
+
+  function closeModal() {
+    clearInterval(holdInterval);
+    document.getElementById('bookingModal').classList.add('hidden');
+    document.querySelectorAll('#bookingModal input, #bookingModal textarea').forEach(function (i) { i.value = ''; });
+  }
+
+  async function cancelHold() {
+    if (heldSlot) {
+      try { await api('/api/appointments/release', {method: 'POST', body: {slot_id: heldSlot.id}}); } catch (e) {}
+    }
+    heldSlot = null;
+    closeModal();
+    refreshSlots();
+  }
+
+  async function confirmBooking(event) {
+    event.preventDefault();
+    const button = document.getElementById('confirmBtn');
+    button.disabled = true;
+    button.textContent = 'Confirming...';
+    try {
+      const result = await api('/api/appointments', {method: 'POST', body: {
+        slot_id: heldSlot.id,
+        reason_for_visit: document.getElementById('symptoms').value.slice(0, 120),
+        symptom_form: {
+          symptoms: document.getElementById('symptoms').value,
+          duration: document.getElementById('duration').value,
+          severity: document.getElementById('severity').value,
+          existing_conditions: document.getElementById('conditions').value,
+          current_medications: document.getElementById('medications').value,
+          allergies: document.getElementById('allergies').value
+        }
+      }});
+      heldSlot = null;
+      closeModal();
+      showBookingResult(result);
+      await Promise.all([refreshSlots(), loadAppointments()]);
+    } catch (e) {
+      toast(e.message, 'error');
+      if (e.message.indexOf('booked') !== -1 || e.message.indexOf('taken') !== -1) {
+        closeModal(); refreshSlots();
+      }
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Confirm booking';
+    }
+  }
+
+  function showBookingResult(result) {
+    const a = result.appointment;
+    const s = result.pre_visit_summary;
+    document.getElementById('resultBody').innerHTML =
+      '<div class="text-center mb-4"><div class="w-12 h-12 rounded-full bg-teal-100 text-teal-700 grid place-items-center mx-auto text-2xl">&#10003;</div>' +
+      '<h3 class="text-lg font-bold text-slate-900 mt-3">Appointment confirmed</h3>' +
+      '<p class="text-sm text-slate-500">Dr ' + escapeHtml(a.doctor_name) + ' &middot; ' + fmtDateTime(a.start_at) + '</p></div>' +
+      '<div class="border border-slate-200 rounded-lg p-4 space-y-2">' +
+      '<div class="flex items-center justify-between"><span class="text-xs font-semibold uppercase text-slate-500">Sent to your doctor</span>' +
+      '<span class="pill u-' + s.urgency_level.toLowerCase() + '">' + s.urgency_level + ' urgency</span></div>' +
+      '<p class="text-sm text-slate-700">' + escapeHtml(s.chief_complaint) + '</p></div>' +
+      '<p class="text-xs text-slate-500 mt-3">A confirmation email is on its way' +
+      (result.calendar_synced ? ' and the appointment has been added to your Google Calendar.' : '.') + '</p>';
+    document.getElementById('resultModal').classList.remove('hidden');
+  }
+
+  // --- My appointments ---------------------------------------------------- //
+  async function loadAppointments() {
+    const rows = await api('/api/appointments/mine');
+    const host = document.getElementById('appointmentList');
+    if (!rows.length) {
+      host.innerHTML = '<p class="text-sm text-slate-500">You have no appointments yet.</p>';
+      return;
+    }
+    host.innerHTML = rows.map(function (a) {
+      const badge = a.status === 'confirmed' ? 'bg-teal-50 text-teal-700'
+        : a.status === 'completed' ? 'bg-slate-100 text-slate-600' : 'bg-red-50 text-red-700';
+      return '<div class="border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">' +
+        '<div><div class="font-semibold text-slate-900">Dr ' + escapeHtml(a.doctor_name) +
+        ' <span class="text-xs font-normal text-slate-500">' + escapeHtml(a.doctor_specialisation) + '</span></div>' +
+        '<div class="text-sm text-slate-600">' + fmtDateTime(a.start_at) + '</div>' +
+        (a.cancellation_reason ? '<div class="text-xs text-red-600 mt-1">' + escapeHtml(a.cancellation_reason) + '</div>' : '') +
+        '</div><div class="flex items-center gap-2">' +
+        '<span class="pill ' + badge + '">' + a.status + '</span>' +
+        (a.has_visit_note ? '<button class="btn btn-ghost" onclick="viewSummary(' + a.id + ')">Visit summary</button>' : '') +
+        (a.status === 'confirmed' ? '<button class="btn btn-danger" onclick="cancelAppointment(' + a.id + ')">Cancel</button>' : '') +
+        '</div></div>';
+    }).join('');
+  }
+
+  async function cancelAppointment(id) {
+    const reason = prompt('Reason for cancelling (optional):') || 'Cancelled by patient';
+    try {
+      await api('/api/appointments/' + id + '/cancel', {method: 'POST', body: {reason: reason}});
+      toast('Appointment cancelled. A confirmation email has been queued.');
+      loadAppointments();
+      if (currentDoctor) refreshSlots();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function viewSummary(id) {
+    try {
+      const note = await api('/api/appointments/' + id + '/visit-note');
+      const meds = note.summary.medication_schedule.map(function (m) {
+        return '<li class="text-sm text-slate-700">' + escapeHtml(m) + '</li>'; }).join('');
+      const steps = note.summary.follow_up_steps.map(function (m) {
+        return '<li class="text-sm text-slate-700">' + escapeHtml(m) + '</li>'; }).join('');
+      document.getElementById('resultBody').innerHTML =
+        '<h3 class="text-lg font-bold text-slate-900 mb-1">Your visit summary</h3>' +
+        (note.diagnosis ? '<p class="text-sm text-teal-700 mb-3">' + escapeHtml(note.diagnosis) + '</p>' : '') +
+        '<p class="text-sm text-slate-700 mb-4">' + escapeHtml(note.summary.patient_summary) + '</p>' +
+        '<div class="mb-4"><div class="label">Your medication</div><ul class="list-disc pl-5 space-y-1">' + (meds || '<li class="text-sm text-slate-500">None prescribed.</li>') + '</ul></div>' +
+        '<div><div class="label">Next steps</div><ul class="list-disc pl-5 space-y-1">' + steps + '</ul></div>' +
+        (note.follow_up_date ? '<p class="text-xs text-slate-500 mt-3">Follow-up booked for ' + note.follow_up_date + '.</p>' : '');
+      document.getElementById('resultModal').classList.remove('hidden');
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  window.addEventListener('beforeunload', function () {
+    if (heldSlot) {
+      navigator.sendBeacon('/api/appointments/release',
+        new Blob([JSON.stringify({slot_id: heldSlot.id})], {type: 'application/json'}));
+    }
+  });
+
+  (async function init() {
+    await loadSpecialisations();
+    await loadDoctors();
+    await loadAppointments();
+    if (new URLSearchParams(location.search).get('calendar') === 'connected') {
+      toast('Google Calendar connected.');
+    }
+  })();
+</script>
+{% endblock %}

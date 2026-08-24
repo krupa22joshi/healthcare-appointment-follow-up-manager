@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Doctor portal - {{ app_name }}{% endblock %}
+{% block body %}
+{% with subtitle = "Doctor portal" %}{% include "_nav.html" %}{% endwith %}
+
+<main class="max-w-6xl mx-auto px-5 py-8 space-y-8">
+  <section class="card p-6">
+    <div class="flex flex-wrap items-end justify-between gap-4 mb-5">
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Your schedule</h2>
+        <p class="text-sm text-slate-500">
+          {% if profile %}{{ profile.specialisation }} &middot; {{ profile.slot_duration_minutes }} minute consultations{% endif %}
+        </p>
+      </div>
+      <div class="flex items-end gap-2">
+        <div><label class="label">Date</label><input type="date" id="scheduleDate" class="field" onchange="loadSchedule()"></div>
+        <button class="btn btn-ghost" onclick="jumpToday()">Today</button>
+      </div>
+    </div>
+    <div id="scheduleList" class="space-y-3"></div>
+  </section>
+
+  <section class="card p-6">
+    <h2 class="text-lg font-bold text-slate-900 mb-4">All appointments</h2>
+    <div id="allList" class="space-y-2"></div>
+  </section>
+</main>
+
+<!-- Pre-visit briefing ------------------------------------------------------>
+<div id="briefModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden overflow-y-auto">
+  <div class="min-h-full flex items-start justify-center p-4 py-10">
+    <div class="bg-white rounded-xl w-full max-w-2xl p-6">
+      <div id="briefBody"></div>
+      <div class="flex gap-3 mt-5">
+        <button class="btn btn-ghost flex-1" onclick="document.getElementById('briefModal').classList.add('hidden')">Close</button>
+        <button id="briefNotesBtn" class="btn btn-primary flex-1">Write consultation notes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Post-visit notes -------------------------------------------------------->
+<div id="notesModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden overflow-y-auto">
+  <div class="min-h-full flex items-start justify-center p-4 py-10">
+    <form onsubmit="submitNotes(event)" class="bg-white rounded-xl w-full max-w-2xl p-6 space-y-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-900">Consultation notes</h3>
+        <p id="notesPatient" class="text-sm text-slate-500"></p>
+      </div>
+      <div><label class="label">Clinical notes</label>
+        <textarea id="clinicalNotes" class="field" rows="4" required
+          placeholder="Examination findings, assessment, plan"></textarea></div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div><label class="label">Diagnosis</label><input id="diagnosis" class="field"></div>
+        <div><label class="label">Follow-up date</label><input type="date" id="followUpDate" class="field"></div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <label class="label mb-0">Prescriptions</label>
+          <button type="button" class="btn btn-ghost text-xs" onclick="addPrescriptionRow()">+ Add medicine</button>
+        </div>
+        <div id="prescriptionRows" class="space-y-2"></div>
+        <p class="text-xs text-slate-500 mt-2">Reminders are scheduled automatically from the frequency and duration.</p>
+      </div>
+
+      <div class="flex gap-3 pt-2">
+        <button type="button" class="btn btn-ghost flex-1" onclick="document.getElementById('notesModal').classList.add('hidden')">Cancel</button>
+        <button type="submit" id="notesSubmit" class="btn btn-primary flex-1">Save and send summary</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  let activeAppointment = null;
+
+  function jumpToday() {
+    document.getElementById('scheduleDate').value = new Date().toISOString().slice(0, 10);
+    loadSchedule();
+  }
+
+  function statusBadge(status) {
+    return status === 'confirmed' ? 'bg-teal-50 text-teal-700'
+      : status === 'completed' ? 'bg-slate-100 text-slate-600' : 'bg-red-50 text-red-700';
+  }
+
+  async function loadSchedule() {
+    const day = document.getElementById('scheduleDate').value;
+    const rows = await api('/api/appointments/doctor/schedule' + (day ? '?on_date=' + day : ''));
+    const host = document.getElementById('scheduleList');
+    if (!rows.length) {
+      host.innerHTML = '<p class="text-sm text-slate-500">No appointments on this date.</p>';
+      return;
+    }
+    host.innerHTML = rows.map(function (a) {
+      return '<div class="border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">' +
+        '<div class="flex items-center gap-4">' +
+        '<div class="text-center min-w-16"><div class="font-bold text-slate-900">' + fmtTime(a.start_at) + '</div>' +
+        '<div class="text-xs text-slate-500">' + fmtTime(a.end_at) + '</div></div>' +
+        '<div><div class="font-semibold text-slate-900">' + escapeHtml(a.patient_name) + '</div>' +
+        '<div class="text-sm text-slate-600">' + escapeHtml(a.reason_for_visit || 'No reason given') + '</div></div></div>' +
+        '<div class="flex items-center gap-2"><span class="pill ' + statusBadge(a.status) + '">' + a.status + '</span>' +
+        '<button class="btn btn-ghost" onclick="openBrief(' + a.id + ', \'' + escapeHtml(a.patient_name).replace(/'/g, "\\'") + '\', ' + (a.has_visit_note ? 'true' : 'false') + ')">Briefing</button>' +
+        (a.has_visit_note
+          ? '<span class="text-xs text-slate-400">notes saved</span>'
+          : '<button class="btn btn-primary" onclick="openNotes(' + a.id + ', \'' + escapeHtml(a.patient_name).replace(/'/g, "\\'") + '\')">Notes</button>') +
+        '</div></div>';
+    }).join('');
+  }
+
+  async function loadAll() {
+    const rows = await api('/api/appointments/mine');
+    const host = document.getElementById('allList');
+    host.innerHTML = rows.slice(0, 25).map(function (a) {
+      return '<div class="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">' +
+        '<div class="text-sm"><span class="font-medium text-slate-900">' + escapeHtml(a.patient_name) + '</span>' +
+        '<span class="text-slate-500"> &middot; ' + fmtDateTime(a.start_at) + '</span></div>' +
+        '<span class="pill ' + statusBadge(a.status) + '">' + a.status + '</span></div>';
+    }).join('') || '<p class="text-sm text-slate-500">Nothing yet.</p>';
+  }
+
+  async function openBrief(id, patientName, hasNote) {
+    try {
+      const brief = await api('/api/appointments/' + id + '/pre-visit');
+      const questions = brief.suggested_questions.map(function (q) {
+        return '<li class="text-sm text-slate-700">' + escapeHtml(q) + '</li>'; }).join('');
+      document.getElementById('briefBody').innerHTML =
+        '<div class="flex items-start justify-between mb-4"><div>' +
+        '<h3 class="text-lg font-bold text-slate-900">Pre-visit briefing</h3>' +
+        '<p class="text-sm text-slate-500">' + escapeHtml(patientName) + '</p></div>' +
+        '<span class="pill u-' + brief.urgency_level.toLowerCase() + '">' + brief.urgency_level + ' urgency</span></div>' +
+        '<div class="border border-slate-200 rounded-lg p-4 mb-4">' +
+        '<div class="label">Chief complaint</div>' +
+        '<p class="text-sm text-slate-800">' + escapeHtml(brief.chief_complaint) + '</p></div>' +
+        '<div class="label">Suggested questions</div><ol class="list-decimal pl-5 space-y-1">' + questions + '</ol>' +
+        '<p class="text-xs text-slate-400 mt-4">Prepared automatically at booking time' +
+        (brief.generated_by === 'fallback' ? ' using the built-in rules, because the summary service was unavailable.' : '.') + '</p>';
+      const notesBtn = document.getElementById('briefNotesBtn');
+      notesBtn.style.display = hasNote ? 'none' : 'block';
+      notesBtn.onclick = function () {
+        document.getElementById('briefModal').classList.add('hidden');
+        openNotes(id, patientName);
+      };
+      document.getElementById('briefModal').classList.remove('hidden');
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  function openNotes(id, patientName) {
+    activeAppointment = id;
+    document.getElementById('notesPatient').textContent = patientName;
+    document.getElementById('clinicalNotes').value = '';
+    document.getElementById('diagnosis').value = '';
+    document.getElementById('followUpDate').value = '';
+    document.getElementById('prescriptionRows').innerHTML = '';
+    addPrescriptionRow();
+    document.getElementById('notesModal').classList.remove('hidden');
+  }
+
+  function addPrescriptionRow() {
+    const row = document.createElement('div');
+    row.className = 'grid grid-cols-12 gap-2 items-center';
+    row.innerHTML =
+      '<input class="field col-span-4 rx-name" placeholder="Medicine">' +
+      '<input class="field col-span-2 rx-dose" placeholder="500 mg">' +
+      '<select class="field col-span-2 rx-freq"><option value="1">1x/day</option><option value="2">2x/day</option>' +
+      '<option value="3">3x/day</option><option value="4">4x/day</option></select>' +
+      '<input type="number" min="1" max="180" value="5" class="field col-span-2 rx-days">' +
+      '<input class="field col-span-1 rx-note" placeholder="note">' +
+      '<button type="button" class="text-slate-400 hover:text-red-600 col-span-1">&times;</button>';
+    row.querySelector('button').onclick = function () { row.remove(); };
+    document.getElementById('prescriptionRows').appendChild(row);
+  }
+
+  function collectPrescriptions() {
+    return Array.from(document.querySelectorAll('#prescriptionRows > div')).map(function (row) {
+      return {
+        medicine_name: row.querySelector('.rx-name').value.trim(),
+        dosage: row.querySelector('.rx-dose').value.trim(),
+        times_per_day: parseInt(row.querySelector('.rx-freq').value, 10),
+        duration_days: parseInt(row.querySelector('.rx-days').value, 10) || 5,
+        instructions: row.querySelector('.rx-note').value.trim()
+      };
+    }).filter(function (p) { return p.medicine_name; });
+  }
+
+  async function submitNotes(event) {
+    event.preventDefault();
+    const button = document.getElementById('notesSubmit');
+    button.disabled = true; button.textContent = 'Saving...';
+    try {
+      const result = await api('/api/appointments/' + activeAppointment + '/visit-note', {method: 'POST', body: {
+        clinical_notes: document.getElementById('clinicalNotes').value,
+        diagnosis: document.getElementById('diagnosis').value,
+        follow_up_date: document.getElementById('followUpDate').value || null,
+        prescriptions: collectPrescriptions()
+      }});
+      document.getElementById('notesModal').classList.add('hidden');
+      toast('Summary sent to the patient. ' + result.reminders_scheduled + ' medication reminders scheduled.');
+      loadSchedule(); loadAll();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { button.disabled = false; button.textContent = 'Save and send summary'; }
+  }
+
+  (function init() { jumpToday(); loadAll(); })();
+</script>
+{% endblock %}

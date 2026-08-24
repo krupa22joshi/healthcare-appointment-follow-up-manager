@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Sign in - {{ app_name }}{% endblock %}
+{% block body %}
+<div class="min-h-screen grid lg:grid-cols-2">
+  <div class="hidden lg:flex flex-col justify-between bg-teal-700 text-white p-12">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-white/15 grid place-items-center font-bold text-lg">C</div>
+      <span class="font-bold text-lg">{{ app_name }}</span>
+    </div>
+    <div>
+      <h1 class="text-4xl font-bold leading-tight mb-4">Care that is ready<br>before you arrive.</h1>
+      <p class="text-teal-100 max-w-md">Share your symptoms when you book. Your doctor reads a prepared
+        briefing before the consultation, and you leave with a summary you can actually understand.</p>
+      <ul class="mt-8 space-y-3 text-teal-50 text-sm">
+        <li>&#10003; &nbsp;Book by specialisation, with live availability</li>
+        <li>&#10003; &nbsp;Confirmation by email and on your calendar</li>
+        <li>&#10003; &nbsp;Medication reminders through your course</li>
+      </ul>
+    </div>
+    <p class="text-xs text-teal-200">Demo environment. Do not enter real medical information.</p>
+  </div>
+
+  <div class="flex items-center justify-center p-6">
+    <div class="w-full max-w-md">
+      <div class="flex gap-2 mb-6 bg-slate-100 p-1 rounded-lg">
+        <button id="tabSignIn" onclick="showTab('signin')" class="flex-1 py-2 rounded-md text-sm font-semibold bg-white shadow-sm">Sign in</button>
+        <button id="tabRegister" onclick="showTab('register')" class="flex-1 py-2 rounded-md text-sm font-semibold text-slate-600">Register</button>
+      </div>
+
+      <form id="signinForm" onsubmit="doLogin(event)" class="card p-6 space-y-4">
+        <h2 class="text-xl font-bold text-slate-900">Welcome back</h2>
+        <div><label class="label">Email</label><input class="field" type="email" id="loginEmail" required></div>
+        <div><label class="label">Password</label><input class="field" type="password" id="loginPassword" required></div>
+        <button class="btn btn-primary w-full" type="submit">Sign in</button>
+        <div class="pt-3 border-t border-slate-100">
+          <p class="text-xs text-slate-500 mb-2">Demo accounts (seeded):</p>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" onclick="fill('admin@clinic.test')" class="btn btn-ghost text-xs">Admin</button>
+            <button type="button" onclick="fill('dr.rao@clinic.test')" class="btn btn-ghost text-xs">Doctor</button>
+            <button type="button" onclick="fill('asha@example.test')" class="btn btn-ghost text-xs">Patient</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="registerForm" onsubmit="doRegister(event)" class="card p-6 space-y-4 hidden">
+        <h2 class="text-xl font-bold text-slate-900">Create a patient account</h2>
+        <div><label class="label">Full name</label><input class="field" id="regName" required minlength="2"></div>
+        <div><label class="label">Email</label><input class="field" type="email" id="regEmail" required></div>
+        <div><label class="label">Phone</label><input class="field" id="regPhone" placeholder="Optional"></div>
+        <div><label class="label">Password</label><input class="field" type="password" id="regPassword" required minlength="8">
+          <p class="text-xs text-slate-500 mt-1">At least 8 characters.</p></div>
+        <button class="btn btn-primary w-full" type="submit">Create account</button>
+      </form>
+
+      <p id="authError" class="text-sm text-red-600 mt-4 hidden"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+  function showTab(which) {
+    const signin = which === 'signin';
+    document.getElementById('signinForm').classList.toggle('hidden', !signin);
+    document.getElementById('registerForm').classList.toggle('hidden', signin);
+    document.getElementById('tabSignIn').className = 'flex-1 py-2 rounded-md text-sm font-semibold ' + (signin ? 'bg-white shadow-sm' : 'text-slate-600');
+    document.getElementById('tabRegister').className = 'flex-1 py-2 rounded-md text-sm font-semibold ' + (signin ? 'text-slate-600' : 'bg-white shadow-sm');
+    document.getElementById('authError').classList.add('hidden');
+  }
+  function fill(email) {
+    document.getElementById('loginEmail').value = email;
+    document.getElementById('loginPassword').value = 'Password123';
+  }
+  function showError(message) {
+    const el = document.getElementById('authError');
+    el.textContent = message;
+    el.classList.remove('hidden');
+  }
+  async function doLogin(event) {
+    event.preventDefault();
+    try {
+      await api('/api/auth/login', {method: 'POST', body: {
+        email: document.getElementById('loginEmail').value,
+        password: document.getElementById('loginPassword').value
+      }});
+      window.location.href = '/portal';
+    } catch (e) { showError(e.message); }
+  }
+  async function doRegister(event) {
+    event.preventDefault();
+    try {
+      await api('/api/auth/register', {method: 'POST', body: {
+        full_name: document.getElementById('regName').value,
+        email: document.getElementById('regEmail').value,
+        phone: document.getElementById('regPhone').value || null,
+        password: document.getElementById('regPassword').value
+      }});
+      window.location.href = '/portal';
+    } catch (e) { showError(e.message); }
+  }
+</script>
+{% endblock %}

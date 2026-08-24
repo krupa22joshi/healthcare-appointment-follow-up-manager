@@ -1,0 +1,38 @@
+<header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+  <div class="max-w-6xl mx-auto px-5 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-teal-600 text-white grid place-items-center font-bold">C</div>
+      <div>
+        <div class="font-bold text-slate-900 leading-tight">{{ app_name }}</div>
+        <div class="text-xs text-slate-500 leading-tight">{{ subtitle }}</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-4">
+      {% if calendar_configured %}
+      <button onclick="connectCalendar()" id="calendarBtn" class="btn btn-ghost hidden sm:block">Connect Google Calendar</button>
+      {% endif %}
+      <div class="text-right hidden sm:block">
+        <div class="text-sm font-semibold text-slate-900">{{ user.full_name }}</div>
+        <div class="text-xs text-slate-500 capitalize">{{ user.role.value }}</div>
+      </div>
+      <button onclick="signOut()" class="btn btn-ghost">Sign out</button>
+    </div>
+  </div>
+</header>
+<script>
+  async function connectCalendar() {
+    try {
+      const status = await api('/integrations/google/status');
+      if (status.connected) { toast('Google Calendar is already connected.'); return; }
+      window.location.href = '/integrations/google/connect';
+    } catch (e) { toast(e.message, 'error'); }
+  }
+  (async function () {
+    const btn = document.getElementById('calendarBtn');
+    if (!btn) return;
+    try {
+      const status = await api('/integrations/google/status');
+      if (status.connected) { btn.textContent = 'Calendar connected'; btn.classList.add('text-teal-700'); }
+    } catch (e) { /* not fatal */ }
+  })();
+</script>

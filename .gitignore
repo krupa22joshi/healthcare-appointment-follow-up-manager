@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.env
+*.db
+*.sqlite3
+node_modules/
+.pytest_cache/
+tests/test_clinic.db
+server.log
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/tailwind.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <style>
+    [x-cloak]{display:none}
+    body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+    .card{background:#fff;border:1px solid #e5e7eb;border-radius:.75rem}
+    .btn{border-radius:.5rem;padding:.5rem 1rem;font-weight:600;font-size:.875rem;transition:.15s}
+    .btn-primary{background:#0d9488;color:#fff}
+    .btn-primary:hover{background:#0f766e}
+    .btn-primary:disabled{background:#99f6e4;cursor:not-allowed}
+    .btn-ghost{background:#f1f5f9;color:#0f172a}
+    .btn-ghost:hover{background:#e2e8f0}
+    .btn-danger{background:#fee2e2;color:#b91c1c}
+    .btn-danger:hover{background:#fecaca}
+    .field{width:100%;border:1px solid #cbd5e1;border-radius:.5rem;padding:.5rem .75rem;font-size:.875rem}
+    .field:focus{outline:2px solid #14b8a6;outline-offset:-1px}
+    .label{display:block;font-size:.75rem;font-weight:600;color:#475569;margin-bottom:.25rem;text-transform:uppercase;letter-spacing:.03em}
+    .pill{display:inline-block;padding:.125rem .5rem;border-radius:9999px;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+    .u-high{background:#fee2e2;color:#991b1b}
+    .u-medium{background:#fef3c7;color:#92400e}
+    .u-low{background:#dcfce7;color:#166534}
+  </style>
+<script>
+  // Every request goes to the same origin and relies on the HttpOnly session
+  // cookie, so no token is ever stored in JavaScript-reachable storage.
+  async function api(path, options) {
+    options = options || {};
+    const response = await fetch(path, {
+      method: options.method || 'GET',
+      headers: options.body ? {'Content-Type': 'application/json'} : {},
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      credentials: 'same-origin'
+    });
+    let data = null;
+    try { data = await response.json(); } catch (e) { data = null; }
+    if (!response.ok) {
+      const message = (data && data.detail) ? data.detail : 'Request failed (' + response.status + ')';
+      throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+    }
+    return data;
+  }
+
+  function toast(message, kind) {
+    const host = document.getElementById('toast');
+    if (!host) { alert(message); return; }
+    host.textContent = message;
+    host.className = 'fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium ' +
+      (kind === 'error' ? 'bg-red-600 text-white' : 'bg-slate-900 text-white');
+    host.style.display = 'block';
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(function () { host.style.display = 'none'; }, 4200);
+  }
+
+  function fmtDateTime(value) {
+    const d = new Date(value);
+    return d.toLocaleString('en-GB', {weekday:'short', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'});
+  }
+  function fmtTime(value) {
+    return new Date(value).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+  }
+  function fmtDay(value) {
+    return new Date(value).toLocaleDateString('en-GB', {weekday:'long', day:'2-digit', month:'long'});
+  }
+  function escapeHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  async function signOut() {
+    await api('/api/auth/logout', {method: 'POST'});
+    window.location.href = '/';
+  }
+</script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+{% block body %}{% endblock %}
+
+<div id="toast" style="display:none"></div>
+</body>
+</html>
